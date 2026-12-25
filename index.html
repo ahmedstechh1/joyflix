@@ -8012,16 +8012,37 @@ body:has(.wpf) #jf-up{display:none!important}
   var KEY = "30318aee0b39e18a9ec1a57c9f528e85";
   var BASE = "https://api.themoviedb.org/3";
   var hasKey = Boolean(KEY);
-  var img = (path, size = "w342") => path ? `https://image.tmdb.org/t/p/${size}${path}` : null;
+  var PX = false;
+  document.addEventListener("error", (e) => {
+    const t = e.target, u = t && t.tagName === "IMG" ? t.getAttribute("src") || "" : "";
+    if (u.startsWith("https://image.tmdb.org/t/p/")) { e.stopPropagation(); t.src = u.replace("https://image.tmdb.org/t/p/", "/tmdb-img/"); }
+  }, true);
+  var img = (path, size = "w342") => path ? `${PX ? "/tmdb-img/" : "https://image.tmdb.org/t/p/"}${size}${path}` : null;
   var cache = /* @__PURE__ */ new Map();
   async function tmdb(path, params = {}, signal) {
     if (!KEY) throw new Error("Missing VITE_TMDB_KEY. Add it to your .env file.");
     const qs = new URLSearchParams({ api_key: KEY, language: "en-US", ...params });
     const url = `${BASE}${path}?${qs}`;
     if (cache.has(url)) return cache.get(url);
-    const res = await fetch(url, { signal });
+    let res, data;
+    if (!PX) {
+      const c = new AbortController(), stop = () => c.abort(), timer = setTimeout(stop, 6e3);
+      signal && signal.addEventListener("abort", stop);
+      try {
+        res = await fetch(url, { signal: c.signal });
+        if (res.ok) data = await res.json();
+      } catch (e) {
+        if (signal && signal.aborted) throw e;
+        res = null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!res) {
+      res = await fetch(url.replace(BASE, "/tmdb-api"), { signal });
+      if (res.ok) { data = await res.json(); PX = true; }
+    }
     if (!res.ok) throw new Error(`TMDB request failed (${res.status})`);
-    const data = await res.json();
     cache.set(url, data);
     return data;
   }
